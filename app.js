@@ -38,7 +38,8 @@ const num = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFr
 const fmtNum = c => num.format((c || 0) / 100);   // senza simbolo €, per le griglie compatte
 const pad = n => String(n).padStart(2, '0');
 const sum = (arr, f = x => x) => arr.reduce((a, x) => a + f(x), 0);
-function todayISO() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+const localYmd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayISO = () => localYmd(new Date());
 const currentMonthKey = () => todayISO().slice(0, 7);
 const currentYear = () => new Date().getFullYear();
 function mkLabel(mk) { const [y, m] = mk.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; }
@@ -100,7 +101,22 @@ function load() {
 let state = load();
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); return true; }
-  catch (err) { console.error(err); toast('Attenzione: impossibile salvare sul dispositivo'); return false; }
+  catch (err) { console.error(err); return false; }
+}
+/* Salva, chiude il pannello e ridisegna. Conferma con msg solo se il salvataggio è riuscito, altrimenti avvisa. */
+function commit(msg) {
+  const ok = save();
+  closeSheet(); render();
+  if (!ok) warnNotSaved(); else if (msg) toast(msg);
+  return ok;
+}
+function warnNotSaved() {
+  openSheet(`
+    <h2>Modifica non salvata</h2>
+    <p>Il telefono non è riuscito a salvare i dati. La modifica è visibile adesso, ma andrà persa alla chiusura dell'app.</p>
+    <p>Non chiudere l'app: esporta l'archivio da Impostazioni, poi libera spazio sul telefono e ripeti la modifica.</p>
+    <div class="actions"><button class="btn primary" id="w-ok">Ho capito</button></div>`,
+  s => { s.querySelector('#w-ok').onclick = closeSheet; });
 }
 
 const ui = { tab: 'mese', month: currentMonthKey(), planYear: currentYear(), reportYear: currentYear(), exportYear: currentYear() };
@@ -326,7 +342,7 @@ function openTxSheet(tx, presetType, preset) {
     const del = s.querySelector('#f-del');
     if (del) del.onclick = async () => {
       if (!(await ask('Eliminare il movimento?', `${esc(d.description || d.category || TYPES[d.type].label)} · ${fmt(d.amount)}`, 'Elimina', true))) { openTxSheet(tx); return; }
-      state.tx = state.tx.filter(x => x.id !== tx.id); save(); render(); toast('Movimento eliminato');
+      state.tx = state.tx.filter(x => x.id !== tx.id); commit('Movimento eliminato');
     };
     s.querySelector('#f-save').onclick = () => {
       const amount = parseAmount(s.querySelector('#f-amt').value);
@@ -347,9 +363,8 @@ function openTxSheet(tx, presetType, preset) {
         seriesId: d.seriesId || null,
       };
       if (tx) state.tx = state.tx.map(x => (x.id === tx.id ? rec : x)); else state.tx.push(rec);
-      save(); closeSheet();
-      if (monthOf(rec) !== ui.month) ui.month = monthOf(rec);
-      render(); toast(isNew ? 'Movimento aggiunto' : 'Modifica salvata');
+      ui.month = monthOf(rec);
+      commit(isNew ? 'Movimento aggiunto' : 'Modifica salvata');
     };
   });
 }
@@ -361,14 +376,14 @@ async function closeMonth() {
     'Mese concluso');
   if (!ok) return;
   state.closed[mk] = { at: new Date().toISOString() };
-  save(); render();
+  if (!commit()) return;
   const y = Number(mk.slice(0, 4));
   if (await ask(`Aggiornare l'archivio ${y}?`, `Esporta ora il file <b>Economics ${y}.xlsx</b> e salvalo su iCloud Drive, sostituendo quello precedente.`, 'Esporta')) exportXlsx(y);
 }
 async function reopenMonth() {
   const mk = ui.month;
   if (!(await ask(`Riaprire ${mkLabel(mk)}?`, 'Il Gain/Loss torna provvisorio finché non concludi di nuovo il mese.', 'Riapri'))) return;
-  delete state.closed[mk]; save(); render();
+  delete state.closed[mk]; commit();
 }
 
 /* ----- Vista Piano annuale ----- */
@@ -491,7 +506,7 @@ function openSeriesSheet(sid, presetType) {
       state.tx = state.tx.filter(t => !(t.seriesId === sid && !isClosed(monthOf(t))));
       state.tx.forEach(t => { if (t.seriesId === sid) t.seriesId = null; });
       delete state.series[sid];
-      save(); render(); toast('Voce eliminata');
+      commit('Voce eliminata');
     };
     el.querySelector('#s-save').onclick = () => {
       const name = el.querySelector('#s-name').value.trim();
@@ -512,6 +527,7 @@ function openSeriesSheet(sid, presetType) {
         const fromSel = el.querySelector('#s-from');
         const from = fromSel ? Number(fromSel.value) : 13;
         const amountChanged = amount !== lastAmt;
+        const old = { name: s.name, day: s.day, category: s.category || '' };
         Object.assign(s, { name, day, category: cat });
         for (const m of openMonths) {
           const t = state.tx.find(x => x.seriesId === sid && x.date.startsWith(`${y}-${pad(m)}`));
@@ -519,12 +535,15 @@ function openSeriesSheet(sid, presetType) {
           if (want && !t) state.tx.push({ id: uid(), type: s.type, amount, category: cat, description: name, date: dateFor(y, m, day), seriesId: sid });
           else if (!want && t) state.tx = state.tx.filter(x => x !== t);
           else if (want && t) {
-            t.description = name; t.category = cat; t.date = dateFor(y, m, day);
+            // Aggiorna solo ciò che segue ancora la voce: data, descrizione e categoria corrette a mano restano
+            if (t.description === old.name) t.description = name;
+            if (t.category === old.category) t.category = cat;
+            if (t.date === dateFor(y, m, old.day)) t.date = dateFor(y, m, day);
             if (amountChanged && m >= from) t.amount = amount;
           }
         }
       }
-      save(); closeSheet(); render(); toast('Piano aggiornato');
+      commit('Piano aggiornato');
     };
   });
 }
@@ -566,7 +585,7 @@ function copyPrevYear() {
           state.tx.push({ id: uid(), type: p.type, amount: last.amount, category: p.category || '', description: p.name, date: dateFor(y, m, p.day), seriesId: id });
         }
       }
-      save(); closeSheet(); render(); toast(ids.size === 1 ? 'Voce copiata' : `${ids.size} voci copiate`);
+      commit(ids.size === 1 ? 'Voce copiata' : `${ids.size} voci copiate`);
     };
   });
 }
@@ -716,7 +735,7 @@ function renderSettings(v) {
     </section>
 
     <section class="card"><h3>Archivio Numbers</h3>
-      <p class="help">Un file per anno (<b>Economics ${ui.exportYear}.xlsx</b>) con i fogli Stipendio, Altri introiti, Spese, Spese fisse, Investimenti, Prospetto e Prospetto categorie. Salvalo su iCloud Drive e aprilo con Numbers.</p>
+      <p class="help">Un file per anno (<b>Economics ${ui.exportYear}.xlsx</b>) con i fogli Stipendio, Altri introiti, Spese, Spese fisse, Investimenti, Prospetto, Prospetto categorie, Piano e Categorie. Salvalo su iCloud Drive e aprilo con Numbers.</p>
       <label class="fld"><span>Anno da esportare</span><select data-chg="export-year">${years.map(y => `<option value="${y}" ${y === ui.exportYear ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <button class="btn block primary" data-act="export">Esporta ${ui.exportYear}</button>
       <button class="btn block" data-act="import">Importa da file .xlsx</button>
@@ -753,7 +772,7 @@ function renameCategory(key, i) {
       if (n !== c.name && list.some(x => x.name === n)) return toast('Esiste già una categoria con questo nome');
       state.tx.forEach(t => { if (t.type === type && t.category === c.name) t.category = n; });
       Object.values(state.series).forEach(x => { if (x.type === type && x.category === c.name) x.category = n; });
-      c.name = n; save(); closeSheet(); render();
+      c.name = n; commit();
     };
   });
 }
@@ -770,7 +789,7 @@ async function deleteCategory(key, i) {
     Object.values(state.series).forEach(x => { if (x.type === type && x.category === c.name) x.category = 'Altro'; });
   }
   list.splice(list.indexOf(c), 1);
-  save(); render();
+  commit();
 }
 
 /* ---------- Export Excel (un file per anno) ---------- */
@@ -803,15 +822,25 @@ function makeSheet(headers, rows, fmts = {}, widths = []) {
   ws['!cols'] = widths.map(w => ({ wch: w }));
   return ws;
 }
+const PLAN_HEADERS = ['Voce del piano', 'Nome', 'Tipo', 'Categoria', 'Giorno del mese', 'Anno'];
 const F_DATE = 'dd/mm/yyyy', F_MONTH = 'mmmm yyyy', F_EUR = '#,##0.00 "€"', F_PCT = '0.0%';
 
 function buildWorkbook(y) {
   const wb = XLSX.utils.book_new();
   const txY = type => state.tx.filter(t => t.type === type && t.date.startsWith(y + '-')).sort((a, b) => a.date.localeCompare(b.date) || (a.category || '').localeCompare(b.category || ''));
 
-  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Descrizione'],
-    txY('entrata_ric').map(t => [excelSerial(t.date), euro(t.amount), t.description || 'Stipendio']),
-    { 0: F_MONTH, 1: F_EUR }, [16, 12, 26]), 'Stipendio');
+  // Voci del Piano: etichetta unica nell'anno (nome, più un numero se si ripete), per ricollegare i movimenti all'import
+  const plan = Object.values(state.series).filter(s => s.year === y), voce = {}, usedLabels = new Set();
+  for (const s of plan) {
+    let label = s.name;
+    for (let n = 2; usedLabels.has(norm(label)); n++) label = `${s.name} (${n})`;
+    usedLabels.add(norm(label)); voce[s.id] = label;
+  }
+  const voceOf = t => voce[t.seriesId] || '';
+
+  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Descrizione', 'Voce del piano'],
+    txY('entrata_ric').map(t => [excelSerial(t.date), euro(t.amount), t.description || 'Stipendio', voceOf(t)]),
+    { 0: F_MONTH, 1: F_EUR }, [16, 12, 26, 26]), 'Stipendio');
 
   XLSX.utils.book_append_sheet(wb, makeSheet(['Data', 'Importo', 'Descrizione'],
     txY('entrata_extra').map(t => [excelSerial(t.date), euro(t.amount), t.description]),
@@ -821,24 +850,24 @@ function buildWorkbook(y) {
     txY('spesa_var').map(t => [excelSerial(t.date), euro(t.amount), t.category, t.description]),
     { 0: F_DATE, 1: F_EUR }, [12, 12, 22, 30]), 'Spese');
 
-  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Categoria', 'Descrizione'],
-    txY('spesa_ric').map(t => [excelSerial(t.date), euro(t.amount), t.category, t.description]),
-    { 0: F_MONTH, 1: F_EUR }, [16, 12, 16, 30]), 'Spese fisse');
+  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Categoria', 'Descrizione', 'Voce del piano'],
+    txY('spesa_ric').map(t => [excelSerial(t.date), euro(t.amount), t.category, t.description, voceOf(t)]),
+    { 0: F_MONTH, 1: F_EUR }, [16, 12, 16, 30, 26]), 'Spese fisse');
 
-  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Descrizione'],
-    txY('invest').map(t => [excelSerial(t.date), euro(t.amount), t.description || 'Investimenti']),
-    { 0: F_MONTH, 1: F_EUR }, [16, 12, 26]), 'Investimenti');
+  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Importo', 'Descrizione', 'Voce del piano'],
+    txY('invest').map(t => [excelSerial(t.date), euro(t.amount), t.description || 'Investimenti', voceOf(t)]),
+    { 0: F_MONTH, 1: F_EUR }, [16, 12, 26, 26]), 'Investimenti');
 
   // Prospetto: Gain/Loss mostrato solo per i mesi chiusi
   const mks = yearMonths(y), T = mks.map(totals);
   const pRows = mks.map((mk, i) => {
     const t = T[i], c = isClosed(mk);
-    return [excelSerial(mk + '-01'), euro(t.entrate), euro(t.spese), c ? euro(t.gl) : '', euro(t.invest), c ? euro(t.gll) : '', c ? 'Sì' : 'No'];
+    return [excelSerial(mk + '-01'), euro(t.entrate), euro(t.spese), c ? euro(t.gl) : '', euro(t.invest), c ? euro(t.gll) : '', c ? 'Sì' : 'No', c ? excelSerial(localYmd(new Date(state.closed[mk].at))) : ''];
   });
   const closedT = T.filter((_, i) => isClosed(mks[i]));
   pRows.push(['Totale mesi chiusi', euro(sum(closedT, t => t.entrate)), euro(sum(closedT, t => t.spese)), euro(sum(closedT, t => t.gl)), euro(sum(closedT, t => t.invest)), euro(sum(closedT, t => t.gll)), `${closedT.length}/12`]);
-  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Entrate', 'Uscite', 'Gain/Loss', 'Investimenti', 'Gain/Loss liquido', 'Mese chiuso'],
-    pRows, { 0: F_MONTH, 1: F_EUR, 2: F_EUR, 3: F_EUR, 4: F_EUR, 5: F_EUR }, [16, 12, 12, 12, 12, 16, 11]), 'Prospetto');
+  XLSX.utils.book_append_sheet(wb, makeSheet(['Mese', 'Entrate', 'Uscite', 'Gain/Loss', 'Investimenti', 'Gain/Loss liquido', 'Mese chiuso', 'Concluso il'],
+    pRows, { 0: F_MONTH, 1: F_EUR, 2: F_EUR, 3: F_EUR, 4: F_EUR, 5: F_EUR, 7: F_DATE }, [16, 12, 12, 12, 12, 16, 11, 12]), 'Prospetto');
 
   // Prospetto categorie: categorie × mesi, totale anno e % sulle uscite
   // Come nel Report dell'app: solo i mesi chiusi
@@ -849,6 +878,10 @@ function buildWorkbook(y) {
   const cf = { 14: F_EUR, 15: F_PCT }; for (let c = 2; c < 14; c++) cf[c] = F_EUR;
   XLSX.utils.book_append_sheet(wb, makeSheet(['Gruppo', 'Categoria', ...MONTHS, 'Totale anno', '% uscite'],
     cRows, cf, [12, 22, ...Array(12).fill(10), 12, 9]), 'Prospetto categorie');
+
+  // Piano (voci pianificate, per un ripristino completo)
+  XLSX.utils.book_append_sheet(wb, makeSheet(PLAN_HEADERS,
+    plan.map(s => [voce[s.id], s.name, TYPES[s.type].label, s.category || '', s.day, s.year]), {}, [26, 26, 16, 16, 16, 8]), 'Piano');
 
   // Categorie (impostazioni dell'app, per un ripristino completo)
   XLSX.utils.book_append_sheet(wb, makeSheet(['Gruppo', 'Categoria', 'Fuori calcolo'],
@@ -939,20 +972,44 @@ function normDate(v, fallbackYear) {
 const toCents = v => (typeof v === 'number' ? Math.round(v * 100) : parseAmount(v));
 const truthy = v => v === true || v === 1 || /^(si|s|x|✓|✔|true|vero|chiuso|concluso|ok|yes)$/.test(norm(v));
 
+/* Foglio "Piano" dell'export, riconosciuto dalle intestazioni. null se manca (file storici o export più vecchi). */
+function readPlan(wb) {
+  const want = PLAN_HEADERS.map(norm);
+  for (const sheet of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, raw: true, defval: '' });
+    const h = rows.findIndex(r => want.every(w => r.map(norm).includes(w)));
+    if (h < 0) continue;
+    const hdr = rows[h].map(norm), at = want.map(w => hdr.indexOf(w)), items = [];
+    for (const r of rows.slice(h + 1)) {
+      const [label, name, tipo, category, day, year] = at.map(i => String(r[i] ?? '').trim());
+      const type = PLAN_TYPES.find(k => norm(TYPES[k].label) === norm(tipo));
+      if (!label || !type || !Number(year)) continue;
+      items.push({ label, s: { id: uid(), year: Number(year), type, name: name || label, category: type === 'spesa_ric' ? (category || 'Altro') : '', day: Math.max(1, Math.min(31, parseInt(day, 10) || 1)) } });
+    }
+    return { sheet, items };
+  }
+  return null;
+}
+
 function parseWorkbook(wb) {
-  const tables = wb.SheetNames.flatMap(n => findTables(wb.Sheets[n], n));
+  const plan = readPlan(wb);
+  // Negli export dell'app il segno è voluto (es. rimborsi); nei file storici le spese possono essere scritte in negativo.
+  const fromApp = !!plan || wb.SheetNames.some(n => norm(n) === 'categorie');
+  const amountOf = v => (fromApp ? toCents(v) : Math.abs(toCents(v)));
+  const tables = wb.SheetNames.filter(n => !plan || n !== plan.sheet).flatMap(n => findTables(wb.Sheets[n], n));
   const out = { tx: [], closed: {}, cats: null, skipped: [] };
   const recognized = [];
+  const labels = new Map();   // movimento → "Voce del piano" scritta nel file
   const pros = [];
   for (const t of tables) {
     const kind = classify(t);
     if (!kind) continue;
     if (kind === 'prospetto') { pros.push(t); continue; }
     recognized.push(`${t.sheet}${t.title ? ' / ' + t.title : ''} → ${TYPES[kind].section}`);
-    const di = colIndex(t.hdr, 'date'), ai = colIndex(t.hdr, 'amount'), ci = colIndex(t.hdr, 'category'), dsi = colIndex(t.hdr, 'desc');
+    const di = colIndex(t.hdr, 'date'), ai = colIndex(t.hdr, 'amount'), ci = colIndex(t.hdr, 'category'), dsi = colIndex(t.hdr, 'desc'), vi = t.hdr.indexOf('voce del piano');
     t.rows.forEach((r, k) => {
       const date = normDate(r[di]);
-      const amount = Math.abs(toCents(r[ai]));
+      const amount = amountOf(r[ai]);
       if (!date || !Number.isFinite(amount) || amount === 0) {
         if (!isBlankRow(r) && !isTitleRow(r) && !/^totale/.test(norm(r[di]))) out.skipped.push(`${t.sheet} riga ${k + 1}`);
         return;
@@ -962,7 +1019,9 @@ function parseWorkbook(wb) {
       if (!description && kind === 'entrata_ric') description = 'Stipendio';
       if (!description && kind === 'invest') description = 'Investimenti';
       if (!description && kind === 'spesa_ric') description = category;
-      out.tx.push({ id: uid(), type: kind, amount, date, category, description, seriesId: null });
+      const rec = { id: uid(), type: kind, amount, date, category, description, seriesId: null };
+      if (vi >= 0) labels.set(rec, String(r[vi] ?? '').trim());
+      out.tx.push(rec);
     });
   }
   // Anno di riferimento (per mesi scritti come "Gennaio")
@@ -971,14 +1030,17 @@ function parseWorkbook(wb) {
 
   const hasInvest = out.tx.some(t => t.type === 'invest');
   for (const p of pros) {
-    const mi = colIndex(p.hdr, 'date'), ci = colIndex(p.hdr, 'closed'), ii = colIndex(p.hdr, 'invest');
+    const mi = colIndex(p.hdr, 'date'), ci = colIndex(p.hdr, 'closed'), ii = colIndex(p.hdr, 'invest'), wi = p.hdr.indexOf('concluso il');
     if (ci >= 0 || (ii >= 0 && !hasInvest)) recognized.push(`${p.sheet} → mesi chiusi${ii >= 0 && !hasInvest ? ' e investimenti' : ''}`);
     p.rows.forEach(r => {
       const d = normDate(r[mi], mainYear); if (!d) return;
       const mk = d.slice(0, 7);
-      if (ci >= 0 && truthy(r[ci])) out.closed[mk] = { at: new Date().toISOString() };
+      if (ci >= 0 && truthy(r[ci])) {
+        const when = wi >= 0 && normDate(r[wi]);
+        out.closed[mk] = { at: (when ? new Date(when + 'T12:00:00') : new Date()).toISOString() };
+      }
       if (ii >= 0 && !hasInvest) {
-        const a = Math.abs(toCents(r[ii]));
+        const a = amountOf(r[ii]);
         if (Number.isFinite(a) && a) out.tx.push({ id: uid(), type: 'invest', amount: a, date: mk + '-01', category: '', description: 'Investimenti', seriesId: null });
       }
     });
@@ -994,15 +1056,23 @@ function parseWorkbook(wb) {
       else out.cats.var.push({ name: n, excluded: truthy(r['Fuori calcolo']) });
     });
   }
-  // Ricostruisce le voci pianificate: stesso anno + tipo + descrizione + categoria
-  const series = {};
+  // Voci pianificate: dal foglio Piano se c'è. Un movimento senza "Voce del piano" resta fuori dal Piano.
+  // Altrimenti si ricostruiscono: stesso anno + tipo + descrizione + categoria
+  const series = {}, planned = plan ? plan.items : [];
+  if (plan) recognized.push(`${plan.sheet} → voci del Piano`);
   out.tx.filter(t => PLAN_TYPES.includes(t.type)).forEach(t => {
+    if (plan && labels.has(t)) {
+      const label = norm(labels.get(t));
+      if (!label) return;
+      const it = planned.find(p => norm(p.label) === label && p.s.type === t.type && p.s.year === Number(t.date.slice(0, 4)));
+      if (it) { t.seriesId = it.s.id; return; }
+    }
     const key = [t.date.slice(0, 4), t.type, t.description, t.category].join('|');
     if (!series[key]) series[key] = { id: uid(), year: Number(t.date.slice(0, 4)), type: t.type, name: t.description, category: t.category, day: Number(t.date.slice(8, 10)) };
     t.seriesId = series[key].id;
   });
-  out.series = Object.values(series);
-  out.years = [...new Set([...out.tx.map(t => t.date.slice(0, 4)), ...Object.keys(out.closed).map(k => k.slice(0, 4))])].sort();
+  out.series = [...planned.map(p => p.s), ...Object.values(series)];
+  out.years = [...new Set([...out.tx.map(t => t.date.slice(0, 4)), ...Object.keys(out.closed).map(k => k.slice(0, 4)), ...out.series.map(s => String(s.year))])].sort();
   out.recognized = recognized;
   return out;
 }
@@ -1028,15 +1098,21 @@ async function importXlsx(file) {
     r.series.forEach(s => { state.series[s.id] = s; });
     Object.keys(state.closed).forEach(mk => { if (inYears(mk)) delete state.closed[mk]; });
     Object.assign(state.closed, r.closed);
-    if (r.cats && r.cats.var.length) state.cats = r.cats.var;
-    if (r.cats && r.cats.fixed.length) state.catsFixed = r.cats.fixed;
+    // Le categorie usate negli anni non importati restano, con la loro impostazione "fuori calcolo": quei totali non devono cambiare
+    const mergeCats = (type, current, fromFile) => {
+      const used = new Set([...state.tx.filter(t => t.type === type && !inYears(t.date)), ...Object.values(state.series).filter(s => s.type === type && !inYears(String(s.year)))].map(x => x.category));
+      const keep = current.filter(c => used.has(c.name));
+      return [...fromFile.map(c => keep.find(k => k.name === c.name) || c), ...keep.filter(k => !fromFile.some(c => c.name === k.name))];
+    };
+    if (r.cats && r.cats.var.length) state.cats = mergeCats('spesa_var', state.cats, r.cats.var);
+    if (r.cats && r.cats.fixed.length) state.catsFixed = mergeCats('spesa_ric', state.catsFixed, r.cats.fixed);
     // Categorie presenti nei dati ma non in elenco
     for (const t of r.tx) {
       if (!CAT_TYPES.includes(t.type)) continue;
       const list = catList(t.type);
       if (!list.some(c => c.name === t.category)) list.push(t.type === 'spesa_ric' ? { name: t.category } : { name: t.category, excluded: false });
     }
-    save(); render(); toast('Dati importati');
+    commit('Dati importati');
   } catch (err) {
     console.error(err);
     toast('Import non riuscito: ' + (err.message || 'file non valido'));
@@ -1069,14 +1145,14 @@ const ACTIONS = {
     const inp = document.getElementById('newcat-' + key); const n = inp.value.trim();
     if (!n) return toast('Inserisci un nome');
     if (list.some(c => c.name === n)) return toast('Categoria già presente');
-    list.push(key === 'fixed' ? { name: n } : { name: n, excluded: false }); save(); render();
+    list.push(key === 'fixed' ? { name: n } : { name: n, excluded: false }); commit();
   },
   theme: el => setTheme(el.dataset.theme),
   export: () => exportXlsx(ui.exportYear),
   import: () => document.getElementById('importFile').click(),
   wipe: async () => {
     if (!(await ask('Cancellare tutti i dati?', "Movimenti, piano, categorie e mesi conclusi verranno eliminati da questo dispositivo. L'operazione non si può annullare: esporta prima l'archivio.", 'Cancella tutto', true))) return;
-    state = emptyState(); save(); render(); toast('Dati cancellati');
+    state = emptyState(); commit('Dati cancellati');
   },
 };
 
@@ -1087,7 +1163,7 @@ view.addEventListener('click', e => {
 });
 view.addEventListener('change', e => {
   const ex = e.target.closest('[data-chg="cat-excl"]');
-  if (ex) { state.cats[Number(ex.dataset.i)].excluded = ex.checked; save(); }
+  if (ex) { state.cats[Number(ex.dataset.i)].excluded = ex.checked; if (!save()) warnNotSaved(); }
   const ey = e.target.closest('[data-chg="export-year"]');
   if (ey) { ui.exportYear = Number(ey.value); render(); }
 });

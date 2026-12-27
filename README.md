@@ -33,13 +33,14 @@ L'app è l'originale; il file Numbers è l'archivio storico. I dati si inserisco
 
 | Foglio | Colonne |
 |---|---|
-| Stipendio | Mese, Importo, Descrizione |
+| Stipendio | Mese, Importo, Descrizione, Voce del piano |
 | Altri introiti | Data, Importo, Descrizione |
 | Spese | Data, Importo, Categoria, Descrizione |
-| Spese fisse | Mese, Importo, Categoria, Descrizione |
-| Investimenti | Mese, Importo, Descrizione |
-| Prospetto | Mese, Entrate, Uscite, Gain/Loss, Investimenti, Gain/Loss liquido, Mese chiuso. Il Gain/Loss compare solo per i mesi chiusi |
+| Spese fisse | Mese, Importo, Categoria, Descrizione, Voce del piano |
+| Investimenti | Mese, Importo, Descrizione, Voce del piano |
+| Prospetto | Mese, Entrate, Uscite, Gain/Loss, Investimenti, Gain/Loss liquido, Mese chiuso, Concluso il. Il Gain/Loss compare solo per i mesi chiusi |
 | Prospetto categorie | Gruppo, Categoria, Gen…Dic, Totale anno, % uscite |
+| Piano | Voce del piano, Nome, Tipo, Categoria, Giorno del mese, Anno: le voci pianificate, servono per il ripristino |
 | Categorie | impostazioni dell'app, servono per il ripristino |
 
 Il grafico c'è solo nell'app.
@@ -51,7 +52,9 @@ Il grafico c'è solo nell'app.
 - Le tabelle vengono trovate in base alle intestazioni (*Data* o *Mese* + *Importo*), anche con più tabelle nello stesso foglio o con un titolo sopra.
 - Ogni tabella viene riconosciuta dal nome del foglio o dal titolo: *Stipendio*, *Altri introiti*, *Spese*, *Spese fisse*, *Investimenti*.
 - Dal *Prospetto* si leggono i mesi chiusi, nella colonna *Chiuso*, *Mese chiuso* o *Concluso*. Se nel file manca la tabella Investimenti, gli investimenti vengono presi dalla colonna *Investimenti* del Prospetto.
-- Le voci fisse con la stessa descrizione e categoria vengono ricostruite come voci del Piano.
+- Le voci del Piano si leggono dal foglio *Piano* e dalla colonna *Voce del piano*. Se mancano (file storico o export precedenti), le voci fisse con la stessa descrizione e categoria vengono ricostruite come voci del Piano.
+- Negli export dell'app gli importi negativi (es. rimborsi) restano negativi; nel file storico il segno viene ignorato.
+- L'elenco delle categorie viene preso dal file, ma quelle usate negli altri anni restano con la loro impostazione "fuori calcolo".
 - L'import sostituisce solo gli anni contenuti nel file. Prima di procedere mostra cosa ha riconosciuto e chiede conferma.
 
 ## Regole di calcolo
