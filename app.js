@@ -255,7 +255,7 @@ function renderMonth(v) {
         const g = items.filter(x => x.category === n);
         if (!g.length) continue;
         const excl = k === 'spesa_var' && isExcludedCat(n);
-        h += `<div class="subh"><span>${esc(n)}${excl ? '<span class="tag">fuori calcolo</span>' : ''}</span><span>${fmt(sum(g, x => x.amount))}</span></div>`;
+        h += `<div class="catband${excl ? ' excl' : ''}"><span>${esc(n)}${excl ? '<span class="tag">fuori calcolo</span>' : ''}</span><b>${fmt(sum(g, x => x.amount))}</b></div>`;
         h += g.map(x => txRow(x, false)).join('');
       }
     } else {
@@ -378,26 +378,19 @@ function renderPlan(v) {
   const y = ui.planYear;
   const list = Object.values(state.series).filter(s => s.year === y);
   const prev = Object.values(state.series).filter(s => s.year === y - 1);
-  const tot = k => sum(state.tx.filter(t => t.type === k && t.seriesId && t.date.startsWith(y + '-')), t => t.amount);
-  const te = tot('entrata_ric'), ts = tot('spesa_ric'), ti = tot('invest');
 
   let h = `
     <div class="periodnav">
       <button class="iconbtn" data-act="plan-prev" aria-label="Anno precedente">‹</button>
       <div class="center"><div class="ptitle">${y}</div></div>
       <button class="iconbtn" data-act="plan-next" aria-label="Anno successivo">›</button>
-    </div>
-    <section class="card summary">
-      <div class="lbl">Previsione annua delle voci pianificate</div>
-      ${line('Stipendio ed entrate fisse', te)}
-      ${line('Spese fisse', -ts)}
-      ${line('Investimenti', -ti)}
-      <div class="line"><b>Netto pianificato</b><b class="${valCls(te - ts - ti)}">${fmt(te - ts - ti)}</b></div>
-    </section>`;
+    </div>`;
 
   for (const k of PLAN_TYPES) {
     const ss = list.filter(s => s.type === k).sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name));
-    h += `<section class="card"><div class="sec-h"><h3>${TYPES[k].section}</h3></div>`;
+    // Totale annuo della sezione: con una sola voce ripeterebbe il suo "Totale anno"
+    const total = ss.length > 1 ? `<span>${fmt(sum(ss, s => sum(seriesTx(s.id), t => t.amount)))}</span>` : '';
+    h += `<section class="card"><div class="sec-h"><h3>${TYPES[k].section}</h3>${total}</div>`;
     if (!ss.length) h += '<p class="empty">Nessuna voce</p>';
     for (const s of ss) {
       const tx = seriesTx(s.id);
