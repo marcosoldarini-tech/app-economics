@@ -7,7 +7,10 @@
    L'app è l'originale; il file Excel/Numbers esportato (uno per anno) è l'archivio.
    ========================================================= */
 
-const STORE_KEY = 'economics.v1';
+const STORE_KEY = 'economics.v1';   // nome dell'archivio dati: non cambia con la versione dell'app
+// Mostrate in fondo a Impostazioni. A ogni pubblicazione aggiorna entrambe, e VERSION in sw.js con lo stesso numero.
+const APP_VERSION = 8;
+const APP_DATE = '2026-12-27';
 
 const TYPES = {
   entrata_ric:   { label: 'Entrata fissa',  section: 'Stipendio ed entrate fisse' },
@@ -749,7 +752,8 @@ function renderSettings(v) {
     <section class="card"><h3>Dati</h3>
       <p class="help" id="persist">I dati restano solo su questo dispositivo.</p>
       <button class="btn block danger" data-act="wipe">Cancella tutti i dati</button>
-    </section>`;
+    </section>
+    <p class="help appver">Versione ${APP_VERSION} · pubblicata il ${fmtDate(APP_DATE)}</p>`;
   if (navigator.storage && navigator.storage.persisted) {
     navigator.storage.persisted().then(p => {
       const el = document.getElementById('persist');

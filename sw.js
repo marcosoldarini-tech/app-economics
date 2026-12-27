@@ -1,6 +1,6 @@
 // Service worker: l'app funziona anche offline.
-// Dopo ogni modifica ai file, aumenta VERSION per forzare l'aggiornamento della cache.
-const VERSION = 'economics-v7';
+// Dopo ogni modifica ai file, aumenta VERSION (stesso numero di APP_VERSION in app.js) per forzare l'aggiornamento della cache.
+const VERSION = 'economics-v8';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

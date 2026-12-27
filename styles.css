@@ -268,8 +268,9 @@ tr.open td, td.open { color: var(--muted); }
 .switch input { width: 20px; height: 20px; accent-color: var(--accent); }
 .x { border: 0; background: none; color: var(--muted); font-size: 22px; width: 36px; height: 36px; }
 .addcat { display: flex; gap: 8px; margin-top: 8px; }
-.addcat input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); }
+.addcat input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); }
 .help { font-size: 14px; color: var(--muted); }
+.appver { text-align: center; }
 .help ol { padding-left: 20px; margin: 6px 0; }
 
 #toast {

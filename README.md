@@ -66,4 +66,6 @@ Il grafico c'è solo nell'app.
 
 ## Aggiornare l'app
 
-Dopo aver modificato i file, aumenta `VERSION` in `sw.js`, ad esempio `economics-v2`, poi fai commit e push su GitHub. L'app si aggiorna alla successiva apertura con la connessione attiva.
+Dopo aver modificato i file, aumenta `VERSION` in `sw.js`, ad esempio `economics-v9`, e aggiorna in `app.js` `APP_VERSION` (stesso numero) e `APP_DATE`, poi fai commit e push su GitHub. L'app si aggiorna alla successiva apertura con la connessione attiva.
+
+La versione in uso e la data di pubblicazione si leggono in fondo a *Impostazioni*.
